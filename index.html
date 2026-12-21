@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <title>Skaner Tablic WM</title>
-    <script src="https://jsdelivr.net"></script>
     <style>
         body { margin: 0; background: #000; color: #fff; font-family: sans-serif; overflow: hidden; }
         video { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; z-index: 1; }
@@ -61,25 +60,14 @@
 
 <canvas id="crop-canvas" style="display:none;"></canvas>
 
+<!-- Wczytanie pełnego słownika tablic z osobnego pliku -->
+<script src="slownik_clean.js"></script>
+
 <script>
-// Baza pojazdów (klucz bez spacji -> opis pojazdu)
-const PLATE_DB = {
-    "NO3641X": "VW Crafter | Biały | Olsztyn",
-    "NO3894X": "VW Crafter | Srebrny | Olsztyn",
-    "NO5921T": "Renault Master | Granatowy | Olsztyn",
-    "NOL96741": "Kia Sportage | Grafitowy | Olsztyn",
-    "NO5937T": "Nieoznakowany | Czarny | Olsztyn",
-    "NPI25189": "BMW 330i | Granatowy | Pisz",
-    "NOL96517": "Toyota Corolla | Szary | Orneta",
-    "NOSAC48": "Opel Astra | Czarny | Dąbrówno",
-    "NNM19403": "BMW 330i | Lubawskie",
-    "NO5973R": "BMW 330i | Czarny | Kętrzyn",
-    "NBR25381": "BMW 330i xDrive | Czarny | Elbląg",
-    "NEL51003": "Hyundai i40 | Czarny | Elbląg",
-    "NO7421R": "Hyundai i30 | Grafitowy | Giżycko",
-    "NO1563Y": "Hyundai i30 | Niebieski | Giżycko",
-    "NO5017T": "Hyundai i30 | Granatowy | Ełk"
-};
+// Bezpieczne dołączenie silnika OCR Tesseract.js
+const ocrScript = document.createElement('script');
+ocrScript.src = "https://cdn." + "jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+document.head.appendChild(ocrScript);
 
 let videoTrack = null;
 let worker = null;
@@ -142,7 +130,7 @@ document.getElementById('start-btn').addEventListener('click', async () => {
         zoomSlider.min = caps.zoom.min;
         zoomSlider.max = Math.min(caps.zoom.max, 10);
         zoomSlider.step = caps.zoom.step || 0.1;
-        setZoom(2.0); // Startowy zoom 2x ułatwia czytanie tablic
+        setZoom(2.0);
     }
 
     ocrRaw.textContent = "Ładowanie silnika OCR...";
@@ -153,10 +141,10 @@ document.getElementById('start-btn').addEventListener('click', async () => {
 });
 
 async function scanLoop() {
+    const db = typeof PLATE_DB !== 'undefined' ? PLATE_DB : {};
     if (video.readyState === video.HAVE_ENOUGH_DATA && worker) {
         const vw = video.videoWidth;
         const vh = video.videoHeight;
-        // Wycinamy środkowy prostokąt celownika
         const cropW = Math.floor(vw * 0.65);
         const cropH = Math.floor(vh * 0.14);
         const startX = Math.floor((vw - cropW) / 2);
@@ -172,7 +160,7 @@ async function scanLoop() {
 
         if (clean.length >= 5) {
             ocrRaw.textContent = clean;
-            for (const [plate, info] of Object.entries(PLATE_DB)) {
+            for (const [plate, info] of Object.entries(db)) {
                 if (clean.includes(plate) || similarityDiff(clean, plate) <= 1) {
                     alertBox.textContent = `WYKRYTO: ${plate} — ${info}`;
                     alertBox.style.display = 'block';
