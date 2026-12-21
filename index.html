@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Skaner Tablic WM</title>
+    <script src="https://jsdelivr.net"></script>
+    <style>
+        body { margin: 0; background: #000; color: #fff; font-family: sans-serif; overflow: hidden; }
+        video { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; z-index: 1; }
+        #target-box {
+            position: fixed; top: 42%; left: 50%; transform: translate(-50%, -50%);
+            width: 76vw; max-width: 420px; height: 95px;
+            border: 3px solid #00ff66; border-radius: 10px;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45); z-index: 2; pointer-events: none;
+        }
+        #hud {
+            position: fixed; top: 12px; left: 12px; right: 12px; z-index: 3;
+            background: rgba(0, 0, 0, 0.8); padding: 12px; border-radius: 10px;
+        }
+        #alert-box {
+            display: none; margin-top: 8px; padding: 12px; border-radius: 8px;
+            background: #cc0000; color: #fff; font-weight: bold; font-size: 16px;
+            border: 2px solid #ffd700; text-align: center;
+        }
+        #controls {
+            position: fixed; bottom: 16px; left: 12px; right: 12px; z-index: 3;
+            background: rgba(0, 0, 0, 0.85); padding: 12px; border-radius: 10px; text-align: center;
+        }
+        .z-btn {
+            padding: 6px 12px; margin: 0 4px 8px; background: #333; color: #fff;
+            border: 1px solid #666; border-radius: 6px; font-weight: bold;
+        }
+        #start-btn {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            z-index: 10; padding: 16px 28px; font-size: 18px; font-weight: bold;
+            background: #007bff; color: #fff; border: none; border-radius: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<button id="start-btn">Uruchom Skaner Tablic</button>
+<video id="camera" autoplay playsinline muted></video>
+<div id="target-box"></div>
+
+<div id="hud">
+    <div><strong>Odczyt na żywo:</strong> <span id="ocr-raw" style="color:#ffd700;">Oczekiwanie...</span></div>
+    <div id="alert-box"></div>
+</div>
+
+<div id="controls" style="display:none;">
+    <div style="margin-bottom:6px;">
+        Zoom: <strong id="zoom-val">1.0x</strong>
+        <button class="z-btn" onclick="setZoom(1)">1x</button>
+        <button class="z-btn" onclick="setZoom(2)">2x</button>
+        <button class="z-btn" onclick="setZoom(4)">4x</button>
+    </div>
+    <input type="range" id="zoom-slider" min="1" max="8" step="0.1" value="1" style="width:92%;">
+</div>
+
+<canvas id="crop-canvas" style="display:none;"></canvas>
+
+<script>
+// Baza pojazdów (klucz bez spacji -> opis pojazdu)
+const PLATE_DB = {
+    "NO3641X": "VW Crafter | Biały | Olsztyn",
+    "NO3894X": "VW Crafter | Srebrny | Olsztyn",
+    "NO5921T": "Renault Master | Granatowy | Olsztyn",
+    "NOL96741": "Kia Sportage | Grafitowy | Olsztyn",
+    "NO5937T": "Nieoznakowany | Czarny | Olsztyn",
+    "NPI25189": "BMW 330i | Granatowy | Pisz",
+    "NOL96517": "Toyota Corolla | Szary | Orneta",
+    "NOSAC48": "Opel Astra | Czarny | Dąbrówno",
+    "NNM19403": "BMW 330i | Lubawskie",
+    "NO5973R": "BMW 330i | Czarny | Kętrzyn",
+    "NBR25381": "BMW 330i xDrive | Czarny | Elbląg",
+    "NEL51003": "Hyundai i40 | Czarny | Elbląg",
+    "NO7421R": "Hyundai i30 | Grafitowy | Giżycko",
+    "NO1563Y": "Hyundai i30 | Niebieski | Giżycko",
+    "NO5017T": "Hyundai i30 | Granatowy | Ełk"
+};
+
+let videoTrack = null;
+let worker = null;
+const video = document.getElementById('camera');
+const canvas = document.getElementById('crop-canvas');
+const ctx = canvas.getContext('2d');
+const zoomSlider = document.getElementById('zoom-slider');
+const zoomVal = document.getElementById('zoom-val');
+const ocrRaw = document.getElementById('ocr-raw');
+const alertBox = document.getElementById('alert-box');
+
+function setZoom(val) {
+    if (!videoTrack) return;
+    const caps = videoTrack.getCapabilities();
+    if (!caps.zoom) return;
+    const clamped = Math.min(Math.max(val, caps.zoom.min), caps.zoom.max);
+    videoTrack.applyConstraints({ advanced: [{ zoom: clamped }] });
+    zoomSlider.value = clamped;
+    zoomVal.textContent = `${clamped.toFixed(1)}x`;
+}
+
+zoomSlider.addEventListener('input', (e) => setZoom(parseFloat(e.target.value)));
+
+function normalizePlate(txt) {
+    return txt.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function similarityDiff(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return 99;
+    let diffs = Math.abs(a.length - b.length);
+    const len = Math.min(a.length, b.length);
+    for (let i = 0; i < len; i++) if (a[i] !== b[i]) diffs++;
+    return diffs;
+}
+
+function playBeep() {
+    try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+        osc.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.25);
+    } catch (e) {}
+}
+
+document.getElementById('start-btn').addEventListener('click', async () => {
+    document.getElementById('start-btn').style.display = 'none';
+    document.getElementById('controls').style.display = 'block';
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    video.srcObject = stream;
+    videoTrack = stream.getVideoTracks()[0];
+
+    const caps = videoTrack.getCapabilities();
+    if (caps.zoom) {
+        zoomSlider.min = caps.zoom.min;
+        zoomSlider.max = Math.min(caps.zoom.max, 10);
+        zoomSlider.step = caps.zoom.step || 0.1;
+        setZoom(2.0); // Startowy zoom 2x ułatwia czytanie tablic
+    }
+
+    ocrRaw.textContent = "Ładowanie silnika OCR...";
+    worker = await Tesseract.createWorker('eng');
+    await worker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' });
+    ocrRaw.textContent = "Skanowanie aktywne";
+    scanLoop();
+});
+
+async function scanLoop() {
+    if (video.readyState === video.HAVE_ENOUGH_DATA && worker) {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        // Wycinamy środkowy prostokąt celownika
+        const cropW = Math.floor(vw * 0.65);
+        const cropH = Math.floor(vh * 0.14);
+        const startX = Math.floor((vw - cropW) / 2);
+        const startY = Math.floor(vh * 0.42 - cropH / 2);
+
+        canvas.width = cropW;
+        canvas.height = cropH;
+        ctx.filter = 'contrast(160%) grayscale(100%)';
+        ctx.drawImage(video, startX, startY, cropW, cropH, 0, 0, cropW, cropH);
+
+        const { data: { text } } = await worker.recognize(canvas);
+        const clean = normalizePlate(text);
+
+        if (clean.length >= 5) {
+            ocrRaw.textContent = clean;
+            for (const [plate, info] of Object.entries(PLATE_DB)) {
+                if (clean.includes(plate) || similarityDiff(clean, plate) <= 1) {
+                    alertBox.textContent = `WYKRYTO: ${plate} — ${info}`;
+                    alertBox.style.display = 'block';
+                    playBeep();
+                    break;
+                }
+            }
+        }
+    }
+    setTimeout(scanLoop, 450);
+}
+</script>
+</body>
+</html>
