@@ -60,10 +60,13 @@
 
 <canvas id="crop-canvas" style="display:none;"></canvas>
 
-<script src="slownik_clean.js"></script>
+<script>
+document.write('<script src="slownik_clean.js?v=' + Date.now() + '"><\/script>');
+</script>
 
 <script>
 const ocrScript = document.createElement('script');
+
 ocrScript.src = "https://cdn." + "jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
 document.head.appendChild(ocrScript);
 
@@ -211,8 +214,6 @@ async function scanLoop() {
 
  
 </script>
-<script>
-document.write('<script src="slownik_clean.js?v=' + Date.now() + '"><\/script>');
-</script>    
+
 </body>
 </html>
