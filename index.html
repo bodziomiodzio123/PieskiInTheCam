@@ -60,11 +60,9 @@
 
 <canvas id="crop-canvas" style="display:none;"></canvas>
 
-<!-- Wczytanie pełnego słownika tablic z osobnego pliku -->
 <script src="slownik_clean.js"></script>
 
 <script>
-// Bezpieczne dołączenie silnika OCR Tesseract.js
 const ocrScript = document.createElement('script');
 ocrScript.src = "https://cdn." + "jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
 document.head.appendChild(ocrScript);
@@ -103,16 +101,54 @@ function similarityDiff(a, b) {
     return diffs;
 }
 
+let isSirenPlaying = false;
+let activeAudioCtx = null;
+
+function stopSiren() {
+    if (activeAudioCtx) {
+        try { activeAudioCtx.close(); } catch (e) {}
+        activeAudioCtx = null;
+    }
+    isSirenPlaying = false;
+    alertBox.style.display = 'none';
+}
+
 function playBeep() {
+    if (isSirenPlaying) return;
+    isSirenPlaying = true;
+
     try {
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContextClass();
+        activeAudioCtx = audioCtx;
+
         const osc = audioCtx.createOscillator();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
-        osc.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.25);
-    } catch (e) {}
+        const gain = audioCtx.createGain();
+        osc.type = "triangle";
+        gain.gain.value = 0.8;
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        const now = audioCtx.currentTime;
+        const duration = 30;
+        const cycle = 0.8;
+
+        osc.frequency.setValueAtTime(650, now);
+        for (let t = 0; t < duration; t += cycle) {
+            osc.frequency.linearRampToValueAtTime(1350, now + t + cycle * 0.45);
+            osc.frequency.linearRampToValueAtTime(650, now + t + cycle);
+        }
+
+        osc.start(now);
+        osc.stop(now + duration);
+
+        osc.onended = () => {
+            stopSiren();
+        };
+    } catch (e) {
+        isSirenPlaying = false;
+    }
 }
 
 document.getElementById('start-btn').addEventListener('click', async () => {
@@ -162,7 +198,7 @@ async function scanLoop() {
             ocrRaw.textContent = clean;
             for (const [plate, info] of Object.entries(db)) {
                 if (clean.includes(plate) || similarityDiff(clean, plate) <= 1) {
-                    alertBox.textContent = `WYKRYTO: ${plate} — ${info}`;
+                    alertBox.innerHTML = `WYKRYTO: ${plate} — ${info}<br><button onclick="stopSiren()" style="margin-top:8px;padding:6px 18px;background:#ffd700;color:#000;border:none;border-radius:6px;font-weight:bold;font-size:14px;">WYCISZ SYGNAŁ</button>`;
                     alertBox.style.display = 'block';
                     playBeep();
                     break;
