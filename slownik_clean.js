@@ -1,5 +1,6 @@
 const PLATE_DB = {
     "NOL3928C": "Czerwona KIA Sportage"
+    "NOL 3928C": "Czerwona KIA Sportage"    
     "NPI25189": "Pojazd WM",
     "NOSAC48": "Opel astra Astra | Czarny",
     "NOL96517": "BMW 330i | Lubawskie",
