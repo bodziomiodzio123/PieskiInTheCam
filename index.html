@@ -526,4 +526,11 @@
       const sx = Math.max(0, (rect.left + padX + offsetX) / scale);
       const sy = Math.max(0, (rect.top + padY + offsetY) / scale);
       const sw = Math.max(1, Math.min(vw - sx, (rect.width - padX * 2) / scale));
-      
+      const sh = Math.max(1, Math.min(vh - sy, (rect.height - padY * 2) / scale));
+
+      const outW = Math.max(1, Math.min(Math.round(sw), 800));
+      const outH = Math.max(1, Math.round(sh * (outW / sw)));
+      canvas.width = outW;
+      canvas.height = outH;
+      ctx.filter = nightMode ? 'none' : 'contrast(160%) grayscale(100%)';
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW
