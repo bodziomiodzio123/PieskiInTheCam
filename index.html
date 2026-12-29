@@ -1,224 +1,311 @@
 <!DOCTYPE html>
 <html lang="pl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Skaner Tablic WM</title>
-    <style>
-        body { margin: 0; background: #000; color: #fff; font-family: sans-serif; overflow: hidden; }
-        video { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; z-index: 1; }
-        #target-box {
-            position: fixed; top: 42%; left: 50%; transform: translate(-50%, -50%);
-            width: 76vw; max-width: 420px; height: 95px;
-            border: 3px solid #00ff66; border-radius: 10px;
-            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45); z-index: 2; pointer-events: none;
-        }
-        #hud {
-            position: fixed; top: 12px; left: 12px; right: 12px; z-index: 3;
-            background: rgba(0, 0, 0, 0.8); padding: 12px; border-radius: 10px;
-        }
-        #alert-box {
-            display: none; margin-top: 8px; padding: 12px; border-radius: 8px;
-            background: #cc0000; color: #fff; font-weight: bold; font-size: 16px;
-            border: 2px solid #ffd700; text-align: center;
-        }
-        #controls {
-            position: fixed; bottom: 16px; left: 12px; right: 12px; z-index: 3;
-            background: rgba(0, 0, 0, 0.85); padding: 12px; border-radius: 10px; text-align: center;
-        }
-        .z-btn {
-            padding: 6px 12px; margin: 0 4px 8px; background: #333; color: #fff;
-            border: 1px solid #666; border-radius: 6px; font-weight: bold;
-        }
-        #start-btn {
-            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-            z-index: 10; padding: 16px 28px; font-size: 18px; font-weight: bold;
-            background: #007bff; color: #fff; border: none; border-radius: 10px;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Skaner Tablic 4K</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <!-- Twój plik ze słownikiem PLATE_DB -->
+  <script src="slownik_clean.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #000;
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #fff;
+    }
+
+    #camera {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+    }
+
+    #hud {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 10;
+      padding: 12px 16px;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.85), rgba(0,0,0,0.35), transparent);
+      text-align: center;
+    }
+
+    #status {
+      font-size: 16px;
+      font-weight: 600;
+      color: #facc15;
+    }
+
+    #diag {
+      font-size: 12px;
+      color: #d1d5db;
+      margin-top: 4px;
+    }
+
+    #ocr-raw {
+      margin-top: 6px;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #38bdf8;
+      min-height: 26px;
+    }
+
+    #target-box {
+      position: fixed;
+      top: 42%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 76vw;
+      max-width: 420px;
+      height: 95px;
+      border: 3px solid #22c55e;
+      border-radius: 10px;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+      z-index: 5;
+      pointer-events: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    #target-box.alert {
+      border-color: #ef4444;
+      box-shadow: 0 0 24px rgba(239, 68, 68, 0.9), 0 0 0 9999px rgba(127, 29, 29, 0.35);
+    }
+
+    #alert-banner {
+      display: none;
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: #dc2626;
+      color: #fff;
+      padding: 14px 24px;
+      border-radius: 12px;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+      text-align: center;
+      min-width: 260px;
+    }
+
+    #crop-canvas {
+      display: none;
+    }
+  </style>
 </head>
 <body>
 
-<button id="start-btn">Uruchom Skaner Tablic</button>
-<video id="camera" autoplay playsinline muted></video>
-<div id="target-box"></div>
+  <video id="camera" autoplay playsinline muted></video>
+  <canvas id="crop-canvas"></canvas>
 
-<div id="hud">
-<div style="font-size: 12px; color: #aaa; margin-top: 4px;">
-  Kamera: <span id="cam-res">-</span> | OCR: <span id="ocr-time">-</span> ms
-</div>
+  <div id="hud">
+    <div id="status">Inicjalizacja kamery...</div>
+    <div id="diag">Kamera: <span id="cam-res">-</span> | OCR: <span id="ocr-time">-</span> ms</div>
+    <div id="ocr-raw"></div>
+  </div>
 
-    <div><strong>Odczyt na żywo:</strong> <span id="ocr-raw" style="color:#ffd700;">Oczekiwanie...</span></div>
-    <div id="alert-box"></div>
-</div>
+  <div id="target-box"></div>
+  <div id="alert-banner"></div>
 
-<div id="controls" style="display:none;">
-    <div style="margin-bottom:6px;">
-        Zoom: <strong id="zoom-val">1.0x</strong>
-        <button class="z-btn" onclick="setZoom(1)">1x</button>
-        <button class="z-btn" onclick="setZoom(2)">2x</button>
-        <button class="z-btn" onclick="setZoom(4)">4x</button>
-    </div>
-    <input type="range" id="zoom-slider" min="1" max="8" step="0.1" value="1" style="width:92%;">
-</div>
+  <script>
+    const video = document.getElementById('camera');
+    const canvas = document.getElementById('crop-canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const statusEl = document.getElementById('status');
+    const camResEl = document.getElementById('cam-res');
+    const ocrTimeEl = document.getElementById('ocr-time');
+    const ocrRawEl = document.getElementById('ocr-raw');
+    const targetBox = document.getElementById('target-box');
+    const alertBanner = document.getElementById('alert-banner');
 
-<canvas id="crop-canvas" style="display:none;"></canvas>
+    // Bezpieczne wczytanie bazy (działa nawet jeśli plik slownik_clean.js ma tablicę lub obiekt)
+    const RAW_DB = (typeof PLATE_DB !== 'undefined') ? PLATE_DB : [];
+    const DB_LIST = Array.isArray(RAW_DB) ? RAW_DB : Object.keys(RAW_DB);
+    const NORMALIZED_DB = DB_LIST
+      .map(item => normalizePlate(String(item)))
+      .filter(p => p.length >= 4);
 
-<script>
-document.write('<script src="slownik_clean.js?v=' + Date.now() + '"><\/script>');
-</script>
+    let worker = null;
+    let audioCtx = null;
+    let lastAlertPlate = '';
+    let lastAlertTime = 0;
 
-<script>
-const ocrScript = document.createElement('script');
-
-ocrScript.src = "https://cdn." + "jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
-document.head.appendChild(ocrScript);
-
-let videoTrack = null;
-let worker = null;
-const video = document.getElementById('camera');
-const canvas = document.getElementById('crop-canvas');
-const ctx = canvas.getContext('2d');
-const zoomSlider = document.getElementById('zoom-slider');
-const zoomVal = document.getElementById('zoom-val');
-const ocrRaw = document.getElementById('ocr-raw');
-const alertBox = document.getElementById('alert-box');
-
-function setZoom(val) {
-    if (!videoTrack) return;
-    const caps = videoTrack.getCapabilities();
-    if (!caps.zoom) return;
-    const clamped = Math.min(Math.max(val, caps.zoom.min), caps.zoom.max);
-    videoTrack.applyConstraints({ advanced: [{ zoom: clamped }] });
-    zoomSlider.value = clamped;
-    zoomVal.textContent = `${clamped.toFixed(1)}x`;
-}
-
-zoomSlider.addEventListener('input', (e) => setZoom(parseFloat(e.target.value)));
-
-function normalizePlate(txt) {
-    return txt.toUpperCase().replace(/[^A-Z0-9]/g, '');
-}
-
-function similarityDiff(a, b) {
-    if (Math.abs(a.length - b.length) > 1) return 99;
-    let diffs = Math.abs(a.length - b.length);
-    const len = Math.min(a.length, b.length);
-    for (let i = 0; i < len; i++) if (a[i] !== b[i]) diffs++;
-    return diffs;
-}
-
-let isSirenPlaying = false;
-let activeAudioCtx = null;
-
-function stopSiren() {
-    if (activeAudioCtx) {
-        try { activeAudioCtx.close(); } catch (e) {}
-        activeAudioCtx = null;
+    function normalizePlate(text) {
+      return text.toUpperCase().replace(/[^A-Z0-9]/g, '');
     }
-    isSirenPlaying = false;
-    alertBox.style.display = 'none';
-}
 
-function playBeep() {
-    if (isSirenPlaying) return;
-    isSirenPlaying = true;
+    function similarityDiff(a, b) {
+      if (Math.abs(a.length - b.length) > 1) return 99;
+      let diffs = 0;
+      const len = Math.max(a.length, b.length);
+      if (a.length === b.length) {
+        for (let i = 0; i < len; i++) {
+          if (a[i] !== b[i]) diffs++;
+          if (diffs > 1) return diffs;
+        }
+        return diffs;
+      }
+      // Proste porównanie przy różnicy 1 znaku
+      let i = 0, j = 0;
+      while (i < a.length && j < b.length) {
+        if (a[i] === b[j]) { i++; j++; }
+        else {
+          diffs++;
+          if (diffs > 1) return diffs;
+          if (a.length > b.length) i++; else j++;
+        }
+      }
+      return diffs + (a.length - i) + (b.length - j);
+    }
 
-    try {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        const audioCtx = new AudioContextClass();
-        activeAudioCtx = audioCtx;
-
+    function playAlarm() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
-        osc.type = "triangle";
-        gain.gain.value = 0.8;
-
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(880, now);
+        osc.frequency.exponentialRampToValueAtTime(440, now + 0.25);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
-
-        const now = audioCtx.currentTime;
-        const duration = 30;
-        const cycle = 0.8;
-
-        osc.frequency.setValueAtTime(650, now);
-        for (let t = 0; t < duration; t += cycle) {
-            osc.frequency.linearRampToValueAtTime(1350, now + t + cycle * 0.45);
-            osc.frequency.linearRampToValueAtTime(650, now + t + cycle);
-        }
-
         osc.start(now);
-        osc.stop(now + duration);
-
-        osc.onended = () => {
-            stopSiren();
-        };
-    } catch (e) {
-        isSirenPlaying = false;
-    }
-}
-
-document.getElementById('start-btn').addEventListener('click', async () => {
-    document.getElementById('start-btn').style.display = 'none';
-    document.getElementById('controls').style.display = 'block';
-
-    const stream = await navigator.mediaDevices.getUserMedia({
-  video: { facingMode: "environment", width: { ideal: 3840 }, height: { ideal: 2160 } }
-});
-
-    video.srcObject = stream;
-    videoTrack = stream.getVideoTracks()[0];
-
-    const caps = videoTrack.getCapabilities();
-    if (caps.zoom) {
-        zoomSlider.min = caps.zoom.min;
-        zoomSlider.max = Math.min(caps.zoom.max, 10);
-        zoomSlider.step = caps.zoom.step || 0.1;
-        setZoom(2.0);
+        osc.stop(now + 0.35);
+      } catch (_) {}
     }
 
-    ocrRaw.textContent = "Ładowanie silnika OCR...";
-    worker = await Tesseract.createWorker('eng');
-    await worker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' });
-    ocrRaw.textContent = "Skanowanie aktywne";
-    scanLoop();
-});
+    function triggerAlert(plate) {
+      const now = Date.now();
+      if (plate === lastAlertPlate && now - lastAlertTime < 4000) return;
+      lastAlertPlate = plate;
+      lastAlertTime = now;
 
-async function scanLoop() {
-    const db = typeof PLATE_DB !== 'undefined' ? PLATE_DB : {};
-    if (video.readyState === video.HAVE_ENOUGH_DATA && worker) {
-        const vw = video.videoWidth;
-        const vh = video.videoHeight;
-        const cropW = Math.floor(vw * 0.65);
-        const cropH = Math.floor(vh * 0.14);
-        const startX = Math.floor((vw - cropW) / 2);
-        const startY = Math.floor(vh * 0.42 - cropH / 2);
+      targetBox.classList.add('alert');
+      alertBanner.textContent = `TRAFIENIE: ${plate}`;
+      alertBanner.style.display = 'block';
+      playAlarm();
 
-        canvas.width = cropW;
-        canvas.height = cropH;
-        ctx.filter = 'contrast(160%) grayscale(100%)';
-        ctx.drawImage(video, startX, startY, cropW, cropH, 0, 0, cropW, cropH);
+      setTimeout(() => {
+        targetBox.classList.remove('alert');
+        alertBanner.style.display = 'none';
+      }, 3000);
+    }
 
-        const { data: { text } } = await worker.recognize(canvas);
-        const clean = normalizePlate(text);
-
-        if (clean.length >= 5) {
-            ocrRaw.textContent = clean;
-            for (const [plate, info] of Object.entries(db)) {
-                if (clean.includes(plate) || similarityDiff(clean, plate) <= 1) {
-                    alertBox.innerHTML = `WYKRYTO: ${plate} — ${info}<br><button onclick="stopSiren()" style="margin-top:8px;padding:6px 18px;background:#ffd700;color:#000;border:none;border-radius:6px;font-weight:bold;font-size:14px;">WYCISZ SYGNAŁ</button>`;
-                    alertBox.style.display = 'block';
-                    playBeep();
-                    break;
-                }
-            }
+    function checkPlateMatch(detected) {
+      if (NORMALIZED_DB.length === 0) return;
+      for (const plate of NORMALIZED_DB) {
+        // Dokładne trafienie, podciąg (tylko dla dłuższych wpisów >= 6 znaków) lub 1 znak różnicy
+        const exactOrFuzzy = similarityDiff(detected, plate) <= 1;
+        const safeIncludes = plate.length >= 6 && detected.length <= plate.length + 2 && detected.includes(plate);
+        if (exactOrFuzzy || safeIncludes) {
+          triggerAlert(plate);
+          return;
         }
+      }
     }
-    setTimeout(scanLoop, 450);
-}
 
- 
-</script>
+    function drawBoxCrop() {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const winW = window.innerWidth;
+      const winH = window.innerHeight;
 
+      // Przeliczenie dla object-fit: cover
+      const scale = Math.max(winW / vw, winH / vh);
+      const offsetX = (vw * scale - winW) / 2;
+      const offsetY = (vh * scale - winH) / 2;
+
+      const rect = targetBox.getBoundingClientRect();
+      let sx = (rect.left + offsetX) / scale;
+      let sy = (rect.top + offsetY) / scale;
+      let sw = rect.width / scale;
+      let sh = rect.height / scale;
+
+      // Zabezpieczenie przed wyjściem poza granice klatki
+      sx = Math.max(0, sx);
+      sy = Math.max(0, sy);
+      sw = Math.min(vw - sx, sw);
+      sh = Math.min(vh - sy, sh);
+
+      // Skalowanie do maks. 900 px szerokości dla szybkości OCR w 4K
+      const outW = Math.max(1, Math.min(Math.round(sw), 900));
+      const ratio = outW / sw;
+      const outH = Math.max(1, Math.round(sh * ratio));
+
+      canvas.width = outW;
+      canvas.height = outH;
+      ctx.filter = 'contrast(160%) grayscale(100%)';
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
+    }
+
+    async function scanLoop() {
+      if (video.readyState === video.HAVE_ENOUGH_DATA && worker) {
+        const t0 = performance.now();
+        camResEl.textContent = `${video.videoWidth}x${video.videoHeight}`;
+
+        drawBoxCrop();
+
+        try {
+          const { data: { text } } = await worker.recognize(canvas);
+          ocrTimeEl.textContent = Math.round(performance.now() - t0);
+
+          const detected = normalizePlate(text);
+          if (detected.length >= 4) {
+            ocrRawEl.textContent = detected;
+            checkPlateMatch(detected);
+          }
+        } catch (err) {
+          console.error('Błąd OCR:', err);
+        }
+      }
+      setTimeout(scanLoop, 300);
+    }
+
+    async function startApp() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: 'environment',
+            width: { ideal: 3840 },
+            height: { ideal: 2160 }
+          },
+          audio: false
+        });
+        video.srcObject = stream;
+        statusEl.textContent = 'Ładowanie silnika OCR...';
+
+        worker = await Tesseract.createWorker('eng');
+        await worker.setParameters({
+          tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+        });
+
+        statusEl.textContent = `Gotowy (baza: ${NORMALIZED_DB.length} poz.)`;
+        statusEl.style.color = '#4ade80';
+        scanLoop();
+      } catch (err) {
+        statusEl.textContent = 'Błąd kamery: ' + err.message;
+        statusEl.style.color = '#f87171';
+      }
+    }
+
+    // Odblokowanie audio na telefonie po pierwszym dotknięciu ekranu
+    document.addEventListener('click', () => {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }, { once: true });
+
+    startApp();
+  </script>
 </body>
 </html>
