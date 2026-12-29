@@ -2,31 +2,547 @@
 <html lang="pl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Test kamery</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Skaner Tablic 4K</title>
   <style>
-    body { margin: 0; background: #111; color: #fff; font-family: system-ui, sans-serif; }
-    #bar { position: fixed; top: 0; left: 0; right: 0; background: #b91c1c; padding: 12px; z-index: 99; font-weight: 700; }
-    video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #000;
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #fff;
+    }
+
+    #camera {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+      background: #000;
+    }
+
+    #hud {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 10;
+      padding: 10px 14px;
+      background: rgba(0, 0, 0, 0.78);
+      text-align: center;
+    }
+
+    #status {
+      font-size: 14px;
+      font-weight: 700;
+      color: #4ade80;
+      word-break: break-word;
+    }
+
+    #diag {
+      font-size: 12px;
+      color: #d1d5db;
+      margin-top: 3px;
+    }
+
+    #ocr-raw {
+      margin-top: 4px;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #38bdf8;
+      min-height: 22px;
+    }
+
+    #controls {
+      position: fixed;
+      top: 86px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 16;
+      width: min(94vw, 440px);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    #night-btn {
+      flex-shrink: 0;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: rgba(15, 23, 42, 0.92);
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    #night-btn.active {
+      background: #0284c7;
+      border-color: #7dd3fc;
+      color: #fff;
+    }
+
+    #manual-form {
+      display: flex;
+      flex: 1;
+      gap: 6px;
+    }
+
+    #manual-input {
+      flex: 1;
+      min-width: 0;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: rgba(15, 23, 42, 0.94);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      outline: none;
+    }
+
+    #manual-btn {
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: none;
+      background: #22c55e;
+      color: #052e16;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    #target-box {
+      position: fixed;
+      top: 46%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 76vw;
+      max-width: 420px;
+      height: 95px;
+      border: 3px solid #22c55e;
+      border-radius: 10px;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    #target-box.alert {
+      border-color: #ef4444;
+    }
+
+    #last-plate-card {
+      position: fixed;
+      bottom: 84px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 15;
+      width: min(92vw, 420px);
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-left: 5px solid #38bdf8;
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    #last-plate-card.matched {
+      border-left-color: #ef4444;
+      background: rgba(127, 29, 29, 0.94);
+    }
+
+    .lp-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #94a3b8;
+    }
+
+    #last-plate-value {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      color: #f8fafc;
+      margin-top: 2px;
+    }
+
+    .lp-meta {
+      text-align: right;
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.35;
+    }
+
+    #last-plate-badge {
+      display: inline-block;
+      margin-top: 2px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(56, 189, 248, 0.2);
+      color: #7dd3fc;
+    }
+
+    #alert-banner {
+      display: none;
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: #dc2626;
+      color: #fff;
+      padding: 12px 22px;
+      border-radius: 12px;
+      font-size: 18px;
+      font-weight: 800;
+      text-align: center;
+      min-width: 260px;
+    }
+
+    #crop-canvas { display: none; }
   </style>
 </head>
 <body>
-  <div id="bar">TEST OK — czekam na kamerę...</div>
-  <video id="v" autoplay playsinline muted></video>
+
+  <video id="camera" autoplay playsinline muted></video>
+  <canvas id="crop-canvas"></canvas>
+
+  <div id="hud">
+    <div id="status">Uruchamianie kamery...</div>
+    <div id="diag">Kamera: <span id="cam-res">-</span> | OCR: <span id="ocr-time">-</span> ms</div>
+    <div id="ocr-raw"></div>
+  </div>
+
+  <div id="controls">
+    <button id="night-btn" type="button">🌙 Noc: WYŁ</button>
+    <form id="manual-form">
+      <input id="manual-input" type="text" placeholder="Wpisz tablicę np. WA 12345" autocomplete="off" maxlength="10" />
+      <button id="manual-btn" type="submit">Sprawdź</button>
+    </form>
+  </div>
+
+  <div id="target-box"></div>
+
+  <div id="last-plate-card" aria-live="polite">
+    <div>
+      <div class="lp-label">Ostatnia tablica (PL)</div>
+      <div id="last-plate-value">—</div>
+    </div>
+    <div class="lp-meta">
+      <div id="last-plate-time">brak odczytu</div>
+      <div id="last-plate-badge">OCZEKIWANIE</div>
+    </div>
+  </div>
+
+  <div id="alert-banner"></div>
+
   <script>
-    const bar = document.getElementById('bar');
-    const v = document.getElementById('v');
-    (async () => {
-      try {
-        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-        v.srcObject = s;
-        await v.play();
-        bar.style.background = '#15803d';
-        bar.textContent = `KAMERA OK: ${v.videoWidth || '?'}x${v.videoHeight || '?'}`;
-      } catch (e) {
-        bar.textContent = 'BŁĄD: ' + e.message;
+    const video = document.getElementById('camera');
+    const canvas = document.getElementById('crop-canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const statusEl = document.getElementById('status');
+    const camResEl = document.getElementById('cam-res');
+    const ocrTimeEl = document.getElementById('ocr-time');
+    const ocrRawEl = document.getElementById('ocr-raw');
+    const targetBox = document.getElementById('target-box');
+    const alertBanner = document.getElementById('alert-banner');
+
+    const nightBtn = document.getElementById('night-btn');
+    const manualForm = document.getElementById('manual-form');
+    const manualInput = document.getElementById('manual-input');
+
+    const lastPlateCard = document.getElementById('last-plate-card');
+    const lastPlateValue = document.getElementById('last-plate-value');
+    const lastPlateTime = document.getElementById('last-plate-time');
+    const lastPlateBadge = document.getElementById('last-plate-badge');
+
+    let nightMode = false;
+    let worker = null;
+    let audioCtx = null;
+    let lastAlertPlate = '';
+    let lastAlertTime = 0;
+    let NORMALIZED_DB = [];
+
+    function setStatus(msg, color = '#facc15') {
+      statusEl.textContent = msg;
+      statusEl.style.color = color;
+    }
+
+    nightBtn.addEventListener('click', () => {
+      nightMode = !nightMode;
+      nightBtn.classList.toggle('active', nightMode);
+      nightBtn.textContent = nightMode ? '🌙 Noc: WŁ' : '🌙 Noc: WYŁ';
+    });
+
+    function normalizePlate(text) {
+      let clean = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (clean.startsWith('PL') && clean.length >= 6) clean = clean.slice(2);
+      return clean;
+    }
+
+    const candidateHistory = [];
+    let confirmedPlate = '';
+    let confirmedAt = 0;
+
+    function isPlausiblePolishPlate(p) {
+      if (!p || p.length < 5 || p.length > 8) return false;
+      if (!/[A-Z]/.test(p) || !/[0-9]/.test(p)) return false;
+      if (/^(.)\1+$/.test(p)) return false;
+      return /^[A-Z]{2,3}[A-Z0-9]{3,5}$/.test(p) ||
+             /^[0-9][A-Z][A-Z0-9]{2,5}$/.test(p) ||
+             /^[A-Z][0-9]{4,6}$/.test(p);
+    }
+
+    function formatPolishPlate(rawNormalized) {
+      const p = normalizePlate(rawNormalized);
+      if (!p) return '—';
+      const ind = p.match(/^([0-9][A-Z])([A-Z0-9]{2,5})$/);
+      if (ind) return `${ind[1]} ${ind[2]}`;
+      const std = p.match(/^([A-Z]{2,3})([A-Z0-9]{3,5})$/);
+      if (std) return `${std[1]} ${std[2]}`;
+      return p;
+    }
+
+    function similarityDiff(a, b) {
+      if (Math.abs(a.length - b.length) > 1) return 99;
+      let diffs = 0;
+      if (a.length === b.length) {
+        for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && ++diffs > 1) return diffs;
+        return diffs;
       }
-    })();
+      let i = 0, j = 0;
+      while (i < a.length && j < b.length) {
+        if (a[i] === b[j]) { i++; j++; }
+        else { if (++diffs > 1) return diffs; if (a.length > b.length) i++; else j++; }
+      }
+      return diffs + (a.length - i) + (b.length - j);
+    }
+
+    function findMatchingPlate(detected) {
+      for (const plate of NORMALIZED_DB) {
+        const fuzzy = similarityDiff(detected, plate) <= 1;
+        const inc = plate.length >= 6 && detected.length <= plate.length + 2 && detected.includes(plate);
+        if (fuzzy || inc) return plate;
+      }
+      return null;
+    }
+
+    function updateLastPlateCard(normalizedPlate, isMatch, sourceLabel = '') {
+      const now = new Date();
+      const t = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+      lastPlateValue.textContent = formatPolishPlate(normalizedPlate);
+      lastPlateTime.textContent = sourceLabel ? `${sourceLabel} • ${t}` : `godz. ${t}`;
+      lastPlateCard.classList.toggle('matched', isMatch);
+      lastPlateBadge.textContent = isMatch ? 'W BAZIE' : 'BRAK W BAZIE';
+    }
+
+    function stabilizeLastPlate(detected, matched) {
+      const nowMs = Date.now();
+      const target = matched || detected;
+      while (candidateHistory.length && nowMs - candidateHistory[0].ts > 2500) candidateHistory.shift();
+      if (matched) {
+        confirmedPlate = matched;
+        confirmedAt = nowMs;
+        updateLastPlateCard(matched, true);
+        return;
+      }
+      if (!isPlausiblePolishPlate(target)) return;
+      candidateHistory.push({ plate: target, ts: nowMs });
+      const votes = candidateHistory.filter(e => similarityDiff(e.plate, target) <= 1).length;
+      const holdExpired = (nowMs - confirmedAt) > 1800;
+      const sameAsConfirmed = confirmedPlate && similarityDiff(confirmedPlate, target) <= 1;
+      if (votes >= 2 && (holdExpired || sameAsConfirmed)) {
+        confirmedPlate = sameAsConfirmed ? confirmedPlate : target;
+        confirmedAt = nowMs;
+        updateLastPlateCard(confirmedPlate, false);
+      }
+    }
+
+    function playAlarm() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(880, now);
+        osc.frequency.exponentialRampToValueAtTime(440, now + 0.25);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      } catch (_) {}
+    }
+
+    function triggerAlert(plate) {
+      const now = Date.now();
+      if (plate === lastAlertPlate && now - lastAlertTime < 4000) return;
+      lastAlertPlate = plate;
+      lastAlertTime = now;
+      targetBox.classList.add('alert');
+      alertBanner.textContent = `TRAFIENIE: ${formatPolishPlate(plate)}`;
+      alertBanner.style.display = 'block';
+      playAlarm();
+      setTimeout(() => {
+        targetBox.classList.remove('alert');
+        alertBanner.style.display = 'none';
+      }, 3000);
+    }
+
+    manualForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const entered = normalizePlate(manualInput.value);
+      if (entered.length < 4) return;
+      manualInput.blur();
+      const matched = findMatchingPlate(entered);
+      confirmedPlate = matched || entered;
+      confirmedAt = Date.now();
+      updateLastPlateCard(confirmedPlate, Boolean(matched), 'Ręcznie');
+      ocrRawEl.textContent = formatPolishPlate(confirmedPlate);
+      if (matched) triggerAlert(matched);
+      manualInput.value = '';
+    });
+
+    function applyNightFilter() {
+      try {
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = imgData.data;
+        let sum = 0;
+        const count = d.length / 4;
+        for (let i = 0; i < d.length; i += 4) {
+          sum += d[i] * 0.65 + d[i + 1] * 0.25 + d[i + 2] * 0.10;
+        }
+        const threshold = Math.max(85, Math.min(185, (sum / count) * 0.92));
+        for (let i = 0; i < d.length; i += 4) {
+          const lum = d[i] * 0.65 + d[i + 1] * 0.25 + d[i + 2] * 0.10;
+          const v = lum > threshold ? 255 : 0;
+          d[i] = d[i + 1] = d[i + 2] = v;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      } catch (_) {}
+    }
+
+    function drawBoxCrop() {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if (!vw || !vh) return false;
+      const winW = window.innerWidth;
+      const winH = window.innerHeight;
+      const scale = Math.max(winW / vw, winH / vh);
+      const offsetX = (vw * scale - winW) / 2;
+      const offsetY = (vh * scale - winH) / 2;
+      const rect = targetBox.getBoundingClientRect();
+      const sx = Math.max(0, (rect.left + offsetX) / scale);
+      const sy = Math.max(0, (rect.top + offsetY) / scale);
+      const sw = Math.max(1, Math.min(vw - sx, rect.width / scale));
+      const sh = Math.max(1, Math.min(vh - sy, rect.height / scale));
+      const outW = Math.max(1, Math.min(Math.round(sw), 900));
+      const outH = Math.max(1, Math.round(sh * (outW / sw)));
+      canvas.width = outW;
+      canvas.height = outH;
+      ctx.filter = nightMode ? 'none' : 'contrast(160%) grayscale(100%)';
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
+      if (nightMode) applyNightFilter();
+      return true;
+    }
+
+    async function scanLoop() {
+      if (video.readyState >= 2 && video.videoWidth && worker) {
+        const t0 = performance.now();
+        camResEl.textContent = `${video.videoWidth}x${video.videoHeight}`;
+        if (drawBoxCrop()) {
+          try {
+            const { data: { text } } = await worker.recognize(canvas);
+            ocrTimeEl.textContent = Math.round(performance.now() - t0);
+            const detected = normalizePlate(text);
+            if (isPlausiblePolishPlate(detected)) {
+              ocrRawEl.textContent = formatPolishPlate(detected);
+              const matched = findMatchingPlate(detected);
+              stabilizeLastPlate(detected, matched);
+              if (matched) triggerAlert(matched);
+            }
+          } catch (_) {}
+        }
+      }
+      setTimeout(scanLoop, 300);
+    }
+
+    function loadScript(src) {
+      return new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => resolve(true);
+        s.onerror = () => resolve(false);
+        document.body.appendChild(s);
+      });
+    }
+
+    async function startCameraWithFallback() {
+      const profiles = [
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false },
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
+        { video: { facingMode: 'environment' }, audio: false }
+      ];
+      for (const c of profiles) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia(c);
+          video.srcObject = stream;
+          await video.play().catch(() => {});
+          camResEl.textContent = `${video.videoWidth || '?'}x${video.videoHeight || '?'}`;
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
+    async function main() {
+      const camOk = await startCameraWithFallback();
+      if (!camOk) {
+        setStatus('Brak dostępu do kamery (HTTPS/uprawnienia)', '#f87171');
+        return;
+      }
+
+      setStatus('Ładowanie bazy i OCR...');
+      const dbOk = await loadScript('slownik_clean.js');
+      if (dbOk && typeof PLATE_DB !== 'undefined') {
+        const list = Array.isArray(PLATE_DB) ? PLATE_DB : Object.keys(PLATE_DB || {});
+        NORMALIZED_DB = list.map(x => normalizePlate(String(x))).filter(p => p.length >= 4);
+      }
+
+      const ocrOk = await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+      if (!ocrOk || typeof Tesseract === 'undefined') {
+        setStatus(`Kamera OK (baza: ${NORMALIZED_DB.length}) — brak Tesseract.js`, '#facc15');
+        return;
+      }
+
+      try {
+        worker = await Tesseract.createWorker('eng');
+        await worker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' }).catch(() => {});
+        setStatus(`Gotowy (baza: ${NORMALIZED_DB.length})`, '#4ade80');
+        scanLoop();
+      } catch (err) {
+        setStatus('Błąd OCR: ' + err.message, '#f87171');
+      }
+    }
+
+    document.addEventListener('click', () => {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }, { once: true });
+
+    main();
   </script>
 </body>
 </html>
