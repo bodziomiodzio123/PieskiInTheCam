@@ -67,8 +67,14 @@
       align-items: flex-start;
     }
 
-    #night-btn {
+    .side-btns {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
       flex-shrink: 0;
+    }
+
+    #night-btn, #restart-btn {
       padding: 9px 12px;
       border-radius: 10px;
       border: 1px solid rgba(148, 163, 184, 0.45);
@@ -226,7 +232,10 @@
   </div>
 
   <div id="controls">
-    <button id="night-btn" type="button">🌙 Noc: WYŁ</button>
+    <div class="side-btns">
+      <button id="night-btn" type="button">🌙 Noc: WYŁ</button>
+      <button id="restart-btn" type="button">🔄 Restart</button>
+    </div>
     <form id="manual-form">
       <input id="manual-input" type="text" placeholder="Wpisz tablicę np. WA 12345" autocomplete="off" maxlength="10" />
       <button id="manual-btn" type="submit">Sprawdź</button>
@@ -260,6 +269,7 @@
     const alertBanner = document.getElementById('alert-banner');
 
     const nightBtn = document.getElementById('night-btn');
+    const restartBtn = document.getElementById('restart-btn');
     const manualForm = document.getElementById('manual-form');
     const manualInput = document.getElementById('manual-input');
 
@@ -271,15 +281,22 @@
     let nightMode = false;
     let worker = null;
     let audioCtx = null;
+    let activeStream = null;
     let activeTrack = null;
     let lastAlertPlate = '';
     let lastAlertTime = 0;
     let NORMALIZED_DB = [];
+    let scanTimer = null;
+    let ocrReady = false;
 
     function setStatus(msg, color = '#facc15') {
       statusEl.textContent = msg;
       statusEl.style.color = color;
     }
+
+    window.addEventListener('error', (e) => {
+      setStatus('Błąd JS: ' + (e.message || 'nieznany'), '#f87171');
+    });
 
     function applyExposureForMode() {
       if (!activeTrack || !activeTrack.getCapabilities) return;
@@ -300,6 +317,17 @@
       applyExposureForMode();
     });
 
+    function stopCameraStream() {
+      if (activeStream) {
+        activeStream.getTracks().forEach(t => {
+          try { t.stop(); } catch (_) {}
+        });
+        activeStream = null;
+        activeTrack = null;
+      }
+      video.srcObject = null;
+    }
+
     function normalizePlate(text) {
       let clean = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (clean.startsWith('PL') && clean.length >= 6) clean = clean.slice(2);
@@ -316,7 +344,8 @@
       if (!p || p.length < 5 || p.length > 8) return false;
       if (!/[A-Z]/.test(p) || !/[0-9]/.test(p)) return false;
       if (/^(.)\1+$/.test(p)) return false;
-      return /^[A-Z]{2,3}[A-Z0-9]{3,5}$/.test(p) \vert{}\vert{} /^[0-9][A-Z][A-Z0-9]{2,5}$/.test(p) ||
+      return /^[A-Z]{2,3}[A-Z0-9]{3,5}$/.test(p) ||
+             /^[0-9][A-Z][A-Z0-9]{2,5}$/.test(p) ||
              /^[A-Z][0-9]{4,6}$/.test(p);
     }
 
@@ -493,11 +522,13 @@
           } catch (_) {}
         }
       }
-      setTimeout(scanLoop, 250);
+      scanTimer = setTimeout(scanLoop, 250);
     }
 
     function loadScript(src) {
       return new Promise((resolve) => {
+        const existing = document.querySelector(`script[src="${src}"]`);
+        if (existing) return resolve(true);
         const s = document.createElement('script');
         s.src = src;
         s.onload = () => resolve(true);
@@ -506,7 +537,7 @@
       });
     }
 
-    function getUserMediaWithTimeout(constraints, ms = 4500) {
+    function getUserMediaWithTimeout(constraints, ms = 5000) {
       return Promise.race([
         navigator.mediaDevices.getUserMedia(constraints),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
@@ -514,8 +545,97 @@
     }
 
     async function startCameraWithFallback() {
+      stopCameraStream();
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         return { ok: false, reason: 'Brak getUserMedia (HTTPS?)' };
       }
       const profiles = [
-        { label: '4K', c: { video: { facingMode: { ideal: 'environment' }, width: { ideal: 384
+        { label: '1080p', c: { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false } },
+        { label: '4K', c: { video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false } },
+        { label: 'auto', c: { video: { facingMode: 'environment' }, audio: false } }
+      ];
+      let lastError = 'brak strumienia';
+      for (const p of profiles) {
+        try {
+          setStatus(`Kamera (${p.label})...`);
+          const stream = await getUserMediaWithTimeout(p.c);
+          activeStream = stream;
+          activeTrack = stream.getVideoTracks()[0] || null;
+          video.srcObject = stream;
+          video.play().catch(() => {});
+          setTimeout(() => {
+            if (video.videoWidth) camResEl.textContent = `${video.videoWidth}x${video.videoHeight}`;
+          }, 500);
+          applyExposureForMode();
+          return { ok: true };
+        } catch (err) {
+          lastError = `${p.label}: ${(err && (err.name || err.message)) || 'błąd'}`;
+        }
+      }
+      return { ok: false, reason: lastError };
+    }
+
+    async function initOcrOnce() {
+      if (ocrReady) {
+        setStatus(`Gotowy (baza: ${NORMALIZED_DB.length})`, '#4ade80');
+        return;
+      }
+      setStatus('Ładowanie bazy i OCR...');
+      const dbOk = await loadScript('slownik_clean.js');
+      if (dbOk && typeof PLATE_DB !== 'undefined') {
+        const list = Array.isArray(PLATE_DB) ? PLATE_DB : Object.keys(PLATE_DB || {});
+        NORMALIZED_DB = list.map(x => normalizePlate(String(x))).filter(p => p.length >= 4);
+      }
+
+      const ocrOk = await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+      if (!ocrOk || typeof Tesseract === 'undefined') {
+        setStatus(`Kamera OK (baza: ${NORMALIZED_DB.length}) — brak Tesseract.js`, '#facc15');
+        return;
+      }
+
+      try {
+        worker = await Tesseract.createWorker('eng');
+        await worker.setParameters({
+          tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+          tessedit_pageseg_mode: '7'
+        }).catch(() => {});
+        ocrReady = true;
+        setStatus(`Gotowy (baza: ${NORMALIZED_DB.length})`, '#4ade80');
+      } catch (err) {
+        setStatus('Błąd OCR: ' + err.message, '#f87171');
+      }
+    }
+
+    async function boot() {
+      if (scanTimer) clearTimeout(scanTimer);
+      const cam = await startCameraWithFallback();
+      if (!cam.ok) {
+        setStatus(`Kamera: ${cam.reason}`, '#f87171');
+        return;
+      }
+      await initOcrOnce();
+      scanLoop();
+    }
+
+    restartBtn.addEventListener('click', () => {
+      boot();
+    });
+
+    window.addEventListener('pagehide', () => {
+      if (scanTimer) clearTimeout(scanTimer);
+      stopCameraStream();
+    });
+
+    document.addEventListener('click', () => {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }, { once: true });
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot, { once: true });
+    } else {
+      boot();
+    }
+  </script>
+</body>
+</html>
