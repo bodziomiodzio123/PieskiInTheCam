@@ -355,7 +355,8 @@
       if (!p || p.length < 5 || p.length > 8) return false;
       if (!/[A-Z]/.test(p) || !/[0-9]/.test(p)) return false;
       if (/^(.)\1+$/.test(p)) return false;
-      return /^[A-Z]{2,3}[A-Z0-9]{3,5}$/.test(p) \vert{}\vert{} /^[0-9][A-Z][A-Z0-9]{2,5}$/.test(p) ||
+      return /^[A-Z]{2,3}[A-Z0-9]{3,5}$/.test(p) ||
+             /^[0-9][A-Z][A-Z0-9]{2,5}$/.test(p) ||
              /^[A-Z][0-9]{4,6}$/.test(p);
     }
 
@@ -533,4 +534,152 @@
       canvas.width = outW;
       canvas.height = outH;
       ctx.filter = nightMode ? 'none' : 'contrast(160%) grayscale(100%)';
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
+      if (nightMode) applyNightFilter();
+      return true;
+    }
+
+    async function scanLoop() {
+      if (video.readyState >= 2 && video.videoWidth && worker) {
+        const t0 = performance.now();
+        camResEl.textContent = `${video.videoWidth}x${video.videoHeight}`;
+        if (drawBoxCrop()) {
+          try {
+            const { data: { text } } = await worker.recognize(canvas);
+            ocrTimeEl.textContent = Math.round(performance.now() - t0);
+            const detected = normalizePlate(text);
+            if (isPlausiblePolishPlate(detected)) {
+              ocrRawEl.textContent = formatDisplayPlate(detected);
+              const matched = findMatchingPlate(detected);
+              stabilizeLastPlate(detected, matched);
+              if (matched) triggerAlert(matched);
+            }
+          } catch (_) {}
+        }
+      }
+      scanTimer = setTimeout(scanLoop, 250);
+    }
+
+    function loadScript(src) {
+      return new Promise((resolve) => {
+        const existing = document.querySelector(`script[src="${src}"]`);
+        if (existing) return resolve(true);
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => resolve(true);
+        s.onerror = () => resolve(false);
+        document.body.appendChild(s);
+      });
+    }
+
+    function getUserMediaWithTimeout(constraints, ms = 6000) {
+      return Promise.race([
+        navigator.mediaDevices.getUserMedia(constraints),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
+      ]);
+    }
+
+    async function startCameraWithFallback() {
+      stopCameraStream();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return { ok: false, reason: 'Brak getUserMedia (HTTPS?)' };
+      }
+      const profiles = [
+        { label: '1080p', c: { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false } },
+        { label: '4K', c: { video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false } },
+        { label: 'auto', c: { video: { facingMode: 'environment' }, audio: false } }
+      ];
+      let lastError = 'brak strumienia';
+      for (const p of profiles) {
+        try {
+          setStatus(`Kamera (${p.label})...`);
+          const stream = await getUserMediaWithTimeout(p.c);
+          activeStream = stream;
+          activeTrack = stream.getVideoTracks()[0] || null;
+          video.setAttribute('playsinline', '');
+          video.muted = true;
+          video.srcObject = stream;
+          await video.play().catch(() => {});
+          if (video.videoWidth) camResEl.textContent = `${video.videoWidth}x${video.videoHeight}`;
+          setTimeout(() => {
+            if (video.videoWidth) camResEl.textContent = `${video.videoWidth}x${video.videoHeight}`;
+          }, 600);
+          applyExposureForMode();
+          return { ok: true };
+        } catch (err) {
+          lastError = `${p.label}: ${(err && (err.name || err.message)) || 'błąd'}`;
+        }
+      }
+      return { ok: false, reason: lastError };
+    }
+
+    async function initOcrOnce() {
+      if (ocrReady) {
+        setStatus(`Gotowy (baza: ${NORMALIZED_DB.length})`, '#4ade80');
+        return;
+      }
+      setStatus('Ładowanie bazy i OCR...');
+      const dbOk = await loadScript('slownik_clean.js');
+      if (dbOk && typeof PLATE_DB !== 'undefined') {
+        const list = Array.isArray(PLATE_DB) ? PLATE_DB : Object.keys(PLATE_DB || {});
+        NORMALIZED_DB = list.map(x => normalizePlate(String(x))).filter(p => p.length >= 4);
+      }
+
+      const ocrOk = await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+      if (!ocrOk || typeof Tesseract === 'undefined') {
+        setStatus(`Kamera OK (baza: ${NORMALIZED_DB.length}) — brak Tesseract.js`, '#facc15');
+        return;
+      }
+
+      try {
+        worker = await Tesseract.createWorker('eng');
+        await worker.setParameters({
+          tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+          tessedit_pageseg_mode: '7'
+        }).catch(() => {});
+        ocrReady = true;
+        setStatus(`Gotowy (baza: ${NORMALIZED_DB.length})`, '#4ade80');
+      } catch (err) {
+        setStatus('Błąd OCR: ' + err.message, '#f87171');
+      }
+    }
+
+    async function boot() {
+      if (booting) return;
+      booting = true;
+      try {
+        if (scanTimer) clearTimeout(scanTimer);
+        const cam = await startCameraWithFallback();
+        if (!cam.ok) {
+          setStatus(`Kamera: ${cam.reason}`, '#f87171');
+          return;
+        }
+        await initOcrOnce();
+        scanLoop();
+      } finally {
+        booting = false;
+      }
+    }
+
+    restartBtn.addEventListener('click', () => {
+      boot();
+    });
+
+    window.addEventListener('pagehide', () => {
+      if (scanTimer) clearTimeout(scanTimer);
+      stopCameraStream();
+    });
+
+    document.addEventListener('click', () => {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }, { once: true });
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot, { once: true });
+    } else {
+      boot();
+    }
+  </script>
+</body>
+</html>
