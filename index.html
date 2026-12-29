@@ -316,8 +316,7 @@
       if (!p || p.length < 5 || p.length > 8) return false;
       if (!/[A-Z]/.test(p) || !/[0-9]/.test(p)) return false;
       if (/^(.)\1+$/.test(p)) return false;
-      return /^[A-Z]{2,3}[A-Z0-9]{3,5}$/.test(p) ||
-             /^[0-9][A-Z][A-Z0-9]{2,5}$/.test(p) ||
+      return /^[A-Z]{2,3}[A-Z0-9]{3,5}$/.test(p) \vert{}\vert{} /^[0-9][A-Z][A-Z0-9]{2,5}$/.test(p) ||
              /^[A-Z][0-9]{4,6}$/.test(p);
     }
 
@@ -325,9 +324,9 @@
       const p = normalizePlate(rawNormalized);
       if (!p) return '—';
       const ind = p.match(/^([0-9][A-Z])([A-Z0-9]{2,5})$/);
-      if (ind) return `${ind[1]}${ind[2]}`;
+      if (ind) return `${ind[1]} ${ind[2]}`;
       const std = p.match(/^([A-Z]{2,3})([A-Z0-9]{3,5})$/);
-      if (std) return `${std[1]}${std[2]}`;
+      if (std) return `${std[1]} ${std[2]}`;
       return p;
     }
 
@@ -359,4 +358,164 @@
       const now = new Date();
       const t = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
       lastPlateValue.textContent = formatPolishPlate(normalizedPlate);
-      lastPlateTime.textContent = sourceLabel ? `${sourceLabel} •${t}
+      lastPlateTime.textContent = sourceLabel ? `${sourceLabel} • ${t}` : `godz. ${t}`;
+      lastPlateCard.classList.toggle('matched', isMatch);
+      lastPlateBadge.textContent = isMatch ? 'W BAZIE' : 'BRAK W BAZIE';
+    }
+
+    function stabilizeLastPlate(detected, matched) {
+      const nowMs = Date.now();
+      const target = matched || detected;
+      if (matched) {
+        confirmedPlate = matched;
+        confirmedAt = nowMs;
+        updateLastPlateCard(matched, true);
+        return;
+      }
+      if (!isPlausiblePolishPlate(target)) return;
+      const holdExpired = (nowMs - confirmedAt) > 1400;
+      const sameAsConfirmed = confirmedPlate && similarityDiff(confirmedPlate, target) <= 1;
+      if (holdExpired || sameAsConfirmed) {
+        confirmedPlate = sameAsConfirmed ? confirmedPlate : target;
+        confirmedAt = nowMs;
+        updateLastPlateCard(confirmedPlate, false);
+      }
+    }
+
+    function playAlarm() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(880, now);
+        osc.frequency.exponentialRampToValueAtTime(440, now + 0.25);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      } catch (_) {}
+    }
+
+    function triggerAlert(plate) {
+      const now = Date.now();
+      if (plate === lastAlertPlate && now - lastAlertTime < 4000) return;
+      lastAlertPlate = plate;
+      lastAlertTime = now;
+      targetBox.classList.add('alert');
+      alertBanner.textContent = `TRAFIENIE: ${formatPolishPlate(plate)}`;
+      alertBanner.style.display = 'block';
+      playAlarm();
+      setTimeout(() => {
+        targetBox.classList.remove('alert');
+        alertBanner.style.display = 'none';
+      }, 3000);
+    }
+
+    manualForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const entered = normalizePlate(manualInput.value);
+      if (entered.length < 4) return;
+      manualInput.blur();
+      const matched = findMatchingPlate(entered);
+      confirmedPlate = matched || entered;
+      confirmedAt = Date.now();
+      updateLastPlateCard(confirmedPlate, Boolean(matched), 'Ręcznie');
+      ocrRawEl.textContent = formatPolishPlate(confirmedPlate);
+      if (matched) triggerAlert(matched);
+      manualInput.value = '';
+    });
+
+    function applyNightFilter() {
+      try {
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = Math.min(d[i], 210);
+          const g = Math.min(d[i + 1], 210);
+          const b = Math.min(d[i + 2], 210);
+          let lum = r * 0.45 + g * 0.40 + b * 0.15;
+          if (lum > 175) lum = 175 + (lum - 175) * 0.25;
+          lum = Math.max(0, Math.min(255, (lum - 90) * 1.85 + 110));
+          d[i] = d[i + 1] = d[i + 2] = lum;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      } catch (_) {}
+    }
+
+    function drawBoxCrop() {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if (!vw || !vh) return false;
+      const winW = window.innerWidth;
+      const winH = window.innerHeight;
+      const scale = Math.max(winW / vw, winH / vh);
+      const offsetX = (vw * scale - winW) / 2;
+      const offsetY = (vh * scale - winH) / 2;
+      const rect = targetBox.getBoundingClientRect();
+
+      const padX = rect.width * 0.06;
+      const padY = rect.height * 0.12;
+      const sx = Math.max(0, (rect.left + padX + offsetX) / scale);
+      const sy = Math.max(0, (rect.top + padY + offsetY) / scale);
+      const sw = Math.max(1, Math.min(vw - sx, (rect.width - padX * 2) / scale));
+      const sh = Math.max(1, Math.min(vh - sy, (rect.height - padY * 2) / scale));
+
+      const outW = Math.max(1, Math.min(Math.round(sw), 800));
+      const outH = Math.max(1, Math.round(sh * (outW / sw)));
+      canvas.width = outW;
+      canvas.height = outH;
+      ctx.filter = nightMode ? 'none' : 'contrast(160%) grayscale(100%)';
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
+      if (nightMode) applyNightFilter();
+      return true;
+    }
+
+    async function scanLoop() {
+      if (video.readyState >= 2 && video.videoWidth && worker) {
+        const t0 = performance.now();
+        camResEl.textContent = `${video.videoWidth}x${video.videoHeight}`;
+        if (drawBoxCrop()) {
+          try {
+            const { data: { text } } = await worker.recognize(canvas);
+            ocrTimeEl.textContent = Math.round(performance.now() - t0);
+            const detected = normalizePlate(text);
+            if (isPlausiblePolishPlate(detected)) {
+              ocrRawEl.textContent = formatPolishPlate(detected);
+              const matched = findMatchingPlate(detected);
+              stabilizeLastPlate(detected, matched);
+              if (matched) triggerAlert(matched);
+            }
+          } catch (_) {}
+        }
+      }
+      setTimeout(scanLoop, 250);
+    }
+
+    function loadScript(src) {
+      return new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => resolve(true);
+        s.onerror = () => resolve(false);
+        document.body.appendChild(s);
+      });
+    }
+
+    function getUserMediaWithTimeout(constraints, ms = 4500) {
+      return Promise.race([
+        navigator.mediaDevices.getUserMedia(constraints),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
+      ]);
+    }
+
+    async function startCameraWithFallback() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return { ok: false, reason: 'Brak getUserMedia (HTTPS?)' };
+      }
+      const profiles = [
+        { label: '4K', c: { video: { facingMode: { ideal: 'environment' }, width: { ideal: 384
