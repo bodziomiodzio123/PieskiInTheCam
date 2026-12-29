@@ -159,8 +159,9 @@ document.getElementById('start-btn').addEventListener('click', async () => {
     document.getElementById('controls').style.display = 'block';
 
     const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }
-    });
+  video: { facingMode: "environment", width: { ideal: 3840 }, height: { ideal: 2160 } }
+});
+
     video.srcObject = stream;
     videoTrack = stream.getVideoTracks()[0];
 
