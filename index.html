@@ -288,6 +288,7 @@
     let NORMALIZED_DB = [];
     let scanTimer = null;
     let ocrReady = false;
+    let booting = false;
 
     function setStatus(msg, color = '#facc15') {
       statusEl.textContent = msg;
@@ -416,4 +417,113 @@
         if (audioCtx.state === 'suspended') audioCtx.resume();
 
         const now = audioCtx.currentTime;
-        const duration = 
+        const duration = 1.65;
+
+        const carrier = audioCtx.createOscillator();
+        const sub = audioCtx.createOscillator();
+        const lfo = audioCtx.createOscillator();
+
+        const lfoGain = audioCtx.createGain();
+        const masterGain = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+
+        carrier.type = 'sine';
+        sub.type = 'triangle';
+        carrier.frequency.setValueAtTime(1180, now);
+        sub.frequency.setValueAtTime(590, now);
+
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(4.2, now);
+        lfoGain.gain.setValueAtTime(460, now);
+
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1350, now);
+        filter.Q.setValueAtTime(2.6, now);
+
+        masterGain.gain.setValueAtTime(0.001, now);
+        masterGain.gain.linearRampToValueAtTime(0.32, now + 0.05);
+        masterGain.gain.setValueAtTime(0.32, now + duration - 0.18);
+        masterGain.gain.linearRampToValueAtTime(0.001, now + duration);
+
+        lfo.connect(lfoGain);
+        lfoGain.connect(carrier.frequency);
+        lfoGain.connect(sub.frequency);
+
+        carrier.connect(filter);
+        sub.connect(filter);
+        filter.connect(masterGain);
+        masterGain.connect(audioCtx.destination);
+
+        carrier.start(now);
+        sub.start(now);
+        lfo.start(now);
+
+        carrier.stop(now + duration + 0.02);
+        sub.stop(now + duration + 0.02);
+        lfo.stop(now + duration + 0.02);
+      } catch (_) {}
+    }
+
+    function triggerAlert(plate) {
+      const now = Date.now();
+      if (plate === lastAlertPlate && now - lastAlertTime < 4000) return;
+      lastAlertPlate = plate;
+      lastAlertTime = now;
+      targetBox.classList.add('alert');
+      alertBanner.textContent = `TRAFIENIE: ${formatDisplayPlate(plate)}`;
+      alertBanner.style.display = 'block';
+      playAlarm();
+      setTimeout(() => {
+        targetBox.classList.remove('alert');
+        alertBanner.style.display = 'none';
+      }, 3000);
+    }
+
+    manualForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const entered = normalizePlate(manualInput.value);
+      if (entered.length < 4) return;
+      manualInput.blur();
+      const matched = findMatchingPlate(entered);
+      confirmedPlate = matched || entered;
+      confirmedAt = Date.now();
+      updateLastPlateCard(confirmedPlate, Boolean(matched), 'Ręcznie');
+      ocrRawEl.textContent = formatDisplayPlate(confirmedPlate);
+      if (matched) triggerAlert(matched);
+      manualInput.value = '';
+    });
+
+    function applyNightFilter() {
+      try {
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = Math.min(d[i], 210);
+          const g = Math.min(d[i + 1], 210);
+          const b = Math.min(d[i + 2], 210);
+          let lum = r * 0.45 + g * 0.40 + b * 0.15;
+          if (lum > 175) lum = 175 + (lum - 175) * 0.25;
+          lum = Math.max(0, Math.min(255, (lum - 90) * 1.85 + 110));
+          d[i] = d[i + 1] = d[i + 2] = lum;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      } catch (_) {}
+    }
+
+    function drawBoxCrop() {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if (!vw || !vh) return false;
+      const winW = window.innerWidth;
+      const winH = window.innerHeight;
+      const scale = Math.max(winW / vw, winH / vh);
+      const offsetX = (vw * scale - winW) / 2;
+      const offsetY = (vh * scale - winH) / 2;
+      const rect = targetBox.getBoundingClientRect();
+
+      const padX = rect.width * 0.06;
+      const padY = rect.height * 0.12;
+      const sx = Math.max(0, (rect.left + padX + offsetX) / scale);
+      const sy = Math.max(0, (rect.top + padY + offsetY) / scale);
+      const sw = Math.max(1, Math.min(vw - sx, (rect.width - padX * 2) / scale));
+      
