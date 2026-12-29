@@ -30,8 +30,8 @@
       position: fixed;
       top: 0; left: 0; right: 0;
       z-index: 10;
-      padding: 12px 16px;
-      background: linear-gradient(to bottom, rgba(0,0,0,0.85), rgba(0,0,0,0.35), transparent);
+      padding: 10px 14px;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.88), rgba(0,0,0,0.45), transparent);
       text-align: center;
     }
 
@@ -45,412 +45,62 @@
     #diag {
       font-size: 12px;
       color: #d1d5db;
-      margin-top: 4px;
+      margin-top: 3px;
     }
 
     #ocr-raw {
-      margin-top: 6px;
-      font-size: 18px;
+      margin-top: 4px;
+      font-size: 17px;
       font-weight: 700;
       letter-spacing: 2px;
       color: #38bdf8;
-      min-height: 24px;
+      min-height: 22px;
     }
 
-    #target-box {
+    /* Pasek narzędzi: Tryb nocny + ręczne wpisanie */
+    #controls {
       position: fixed;
-      top: 42%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      width: 76vw;
-      max-width: 420px;
-      height: 95px;
-      border: 3px solid #22c55e;
-      border-radius: 10px;
-      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
-      z-index: 5;
-      pointer-events: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }
-
-    #target-box.alert {
-      border-color: #ef4444;
-      box-shadow: 0 0 24px rgba(239, 68, 68, 0.9), 0 0 0 9999px rgba(127, 29, 29, 0.35);
-    }
-
-    #last-plate-card {
-      position: fixed;
-      bottom: 84px;
+      top: 86px;
       left: 50%;
       transform: translateX(-50%);
-      z-index: 15;
-      width: min(92vw, 420px);
-      background: rgba(15, 23, 42, 0.88);
-      backdrop-filter: blur(6px);
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      border-left: 5px solid #38bdf8;
-      border-radius: 12px;
-      padding: 10px 14px;
+      z-index: 16;
+      width: min(94vw, 440px);
       display: flex;
+      gap: 8px;
       align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
     }
 
-    #last-plate-card.matched {
-      border-left-color: #ef4444;
-      background: rgba(127, 29, 29, 0.9);
-    }
-
-    .lp-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-      color: #94a3b8;
-    }
-
-    #last-plate-value {
-      font-size: 24px;
-      font-weight: 800;
-      letter-spacing: 2px;
-      color: #f8fafc;
-      margin-top: 2px;
-    }
-
-    .lp-meta {
-      text-align: right;
-      font-size: 12px;
-      color: #cbd5e1;
-      line-height: 1.35;
-    }
-
-    #last-plate-badge {
-      display: inline-block;
-      margin-top: 2px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 11px;
+    #night-btn {
+      flex-shrink: 0;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: rgba(15, 23, 42, 0.85);
+      color: #e2e8f0;
+      font-size: 13px;
       font-weight: 700;
-      background: rgba(56, 189, 248, 0.2);
-      color: #7dd3fc;
+      cursor: pointer;
     }
 
-    #last-plate-card.matched #last-plate-badge {
-      background: rgba(255, 255, 255, 0.22);
+    #night-btn.active {
+      background: #0284c7;
+      border-color: #7dd3fc;
       color: #fff;
     }
 
-    #alert-banner {
-      display: none;
-      position: fixed;
-      bottom: 18px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 20;
-      background: #dc2626;
+    #manual-form {
+      display: flex;
+      flex: 1;
+      gap: 6px;
+    }
+
+    #manual-input {
+      flex: 1;
+      min-width: 0;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: rgba(15, 23, 42, 0.88);
       color: #fff;
-      padding: 12px 22px;
-      border-radius: 12px;
-      font-size: 18px;
-      font-weight: 800;
-      letter-spacing: 1px;
-      box-shadow: 0 8px 30px rgba(0,0,0,0.6);
-      text-align: center;
-      min-width: 260px;
-    }
-
-    #crop-canvas { display: none; }
-  </style>
-</head>
-<body>
-
-  <video id="camera" autoplay playsinline muted></video>
-  <canvas id="crop-canvas"></canvas>
-
-  <div id="hud">
-    <div id="status">Inicjalizacja kamery...</div>
-    <div id="diag">Kamera: <span id="cam-res">-</span> | OCR: <span id="ocr-time">-</span> ms</div>
-    <div id="ocr-raw"></div>
-  </div>
-
-  <div id="target-box"></div>
-
-  <div id="last-plate-card" aria-live="polite">
-    <div>
-      <div class="lp-label">Ostatnia tablica (PL)</div>
-      <div id="last-plate-value">—</div>
-    </div>
-    <div class="lp-meta">
-      <div id="last-plate-time">brak odczytu</div>
-      <div id="last-plate-badge">OCZEKIWANIE</div>
-    </div>
-  </div>
-
-  <div id="alert-banner"></div>
-
-  <script>
-    const video = document.getElementById('camera');
-    const canvas = document.getElementById('crop-canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const statusEl = document.getElementById('status');
-    const camResEl = document.getElementById('cam-res');
-    const ocrTimeEl = document.getElementById('ocr-time');
-    const ocrRawEl = document.getElementById('ocr-raw');
-    const targetBox = document.getElementById('target-box');
-    const alertBanner = document.getElementById('alert-banner');
-
-    const lastPlateCard = document.getElementById('last-plate-card');
-    const lastPlateValue = document.getElementById('last-plate-value');
-    const lastPlateTime = document.getElementById('last-plate-time');
-    const lastPlateBadge = document.getElementById('last-plate-badge');
-
-    function setError(msg) {
-      statusEl.textContent = msg;
-      statusEl.style.color = '#f87171';
-    }
-
-    window.addEventListener('error', (e) => {
-      setError('JS error: ' + (e.message || 'nieznany'));
-    });
-
-    function normalizePlate(text) {
-      let clean = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (clean.startsWith('PL') && clean.length >= 6) {
-        clean = clean.slice(2);
-      }
-      return clean;
-    }
-
-    const RAW_DB = (!window.__DB_LOAD_ERROR__ && typeof PLATE_DB !== 'undefined') ? PLATE_DB : [];
-    const DB_LIST = Array.isArray(RAW_DB) ? RAW_DB : Object.keys(RAW_DB || {});
-    const NORMALIZED_DB = DB_LIST
-      .map(item => normalizePlate(String(item)))
-      .filter(p => p.length >= 4);
-
-    let worker = null;
-    let audioCtx = null;
-    let lastAlertPlate = '';
-    let lastAlertTime = 0;
-
-    const candidateHistory = [];
-    const CANDIDATE_WINDOW_MS = 2500;
-    const REQUIRED_CONFIRMATIONS = 2;
-    let confirmedPlate = '';
-    let confirmedAt = 0;
-    const HOLD_CONFIRMED_MS = 1800;
-
-    function isPlausiblePolishPlate(p) {
-      if (!p || p.length < 5 || p.length > 8) return false;
-      if (!/[A-Z]/.test(p) || !/[0-9]/.test(p)) return false;
-      if (/^(.)\1+$/.test(p)) return false;
-      return /^[A-Z]{2,3}[A-Z0-9]{3,5}$/.test(p) ||
-             /^[0-9][A-Z][A-Z0-9]{2,5}$/.test(p) ||
-             /^[A-Z][0-9]{4,6}$/.test(p);
-    }
-
-    function formatPolishPlate(rawNormalized) {
-      const p = normalizePlate(rawNormalized);
-      if (!p) return '—';
-      const ind = p.match(/^([0-9][A-Z])([A-Z0-9]{2,5})$/);
-      if (ind) return `${ind[1]} ${ind[2]}`;
-      const std = p.match(/^([A-Z]{2,3})([A-Z0-9]{3,5})$/);
-      if (std) return `${std[1]} ${std[2]}`;
-      return p;
-    }
-
-    function similarityDiff(a, b) {
-      if (Math.abs(a.length - b.length) > 1) return 99;
-      let diffs = 0;
-      if (a.length === b.length) {
-        for (let i = 0; i < a.length; i++) {
-          if (a[i] !== b[i] && ++diffs > 1) return diffs;
-        }
-        return diffs;
-      }
-      let i = 0, j = 0;
-      while (i < a.length && j < b.length) {
-        if (a[i] === b[j]) { i++; j++; }
-        else {
-          if (++diffs > 1) return diffs;
-          if (a.length > b.length) i++; else j++;
-        }
-      }
-      return diffs + (a.length - i) + (b.length - j);
-    }
-
-    function findMatchingPlate(detected) {
-      for (const plate of NORMALIZED_DB) {
-        const fuzzy = similarityDiff(detected, plate) <= 1;
-        const inc = plate.length >= 6 && detected.length <= plate.length + 2 && detected.includes(plate);
-        if (fuzzy || inc) return plate;
-      }
-      return null;
-    }
-
-    function updateLastPlateCard(normalizedPlate, isMatch) {
-      const now = new Date();
-      const t = [now.getHours(), now.getMinutes(), now.getSeconds()]
-        .map(n => String(n).padStart(2, '0')).join(':');
-      lastPlateValue.textContent = formatPolishPlate(normalizedPlate);
-      lastPlateTime.textContent = `godz. ${t}`;
-      lastPlateCard.classList.toggle('matched', isMatch);
-      lastPlateBadge.textContent = isMatch ? 'W BAZIE' : 'BRAK W BAZIE';
-    }
-
-    function stabilizeLastPlate(detected, matched) {
-      const nowMs = Date.now();
-      const target = matched || detected;
-      while (candidateHistory.length && nowMs - candidateHistory[0].ts > CANDIDATE_WINDOW_MS) {
-        candidateHistory.shift();
-      }
-      if (matched) {
-        confirmedPlate = matched;
-        confirmedAt = nowMs;
-        updateLastPlateCard(matched, true);
-        return;
-      }
-      if (!isPlausiblePolishPlate(target)) return;
-      candidateHistory.push({ plate: target, ts: nowMs });
-      const votes = candidateHistory.filter(e => similarityDiff(e.plate, target) <= 1).length;
-      const holdExpired = (nowMs - confirmedAt) > HOLD_CONFIRMED_MS;
-      const sameAsConfirmed = confirmedPlate && similarityDiff(confirmedPlate, target) <= 1;
-      if (votes >= REQUIRED_CONFIRMATIONS && (holdExpired || sameAsConfirmed)) {
-        confirmedPlate = sameAsConfirmed ? confirmedPlate : target;
-        confirmedAt = nowMs;
-        updateLastPlateCard(confirmedPlate, false);
-      }
-    }
-
-    function playAlarm() {
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const now = audioCtx.currentTime;
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(880, now);
-        osc.frequency.exponentialRampToValueAtTime(440, now + 0.25);
-        gain.gain.setValueAtTime(0.25, now);
-        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.35);
-      } catch (_) {}
-    }
-
-    function triggerAlert(plate) {
-      const now = Date.now();
-      if (plate === lastAlertPlate && now - lastAlertTime < 4000) return;
-      lastAlertPlate = plate;
-      lastAlertTime = now;
-      targetBox.classList.add('alert');
-      alertBanner.textContent = `TRAFIENIE: ${formatPolishPlate(plate)}`;
-      alertBanner.style.display = 'block';
-      playAlarm();
-      setTimeout(() => {
-        targetBox.classList.remove('alert');
-        alertBanner.style.display = 'none';
-      }, 3000);
-    }
-
-    function drawBoxCrop() {
-      const vw = video.videoWidth;
-      const vh = video.videoHeight;
-      if (!vw || !vh) return false;
-      const winW = window.innerWidth;
-      const winH = window.innerHeight;
-      const scale = Math.max(winW / vw, winH / vh);
-      const offsetX = (vw * scale - winW) / 2;
-      const offsetY = (vh * scale - winH) / 2;
-      const rect = targetBox.getBoundingClientRect();
-      const sx = Math.max(0, (rect.left + offsetX) / scale);
-      const sy = Math.max(0, (rect.top + offsetY) / scale);
-      const sw = Math.max(1, Math.min(vw - sx, rect.width / scale));
-      const sh = Math.max(1, Math.min(vh - sy, rect.height / scale));
-      const outW = Math.max(1, Math.min(Math.round(sw), 900));
-      const outH = Math.max(1, Math.round(sh * (outW / sw)));
-      canvas.width = outW;
-      canvas.height = outH;
-      ctx.filter = 'contrast(160%) grayscale(100%)';
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
-      return true;
-    }
-
-    async function scanLoop() {
-      if (video.readyState >= 2 && video.videoWidth && worker) {
-        const t0 = performance.now();
-        camResEl.textContent = `${video.videoWidth}x${video.videoHeight}`;
-        if (drawBoxCrop()) {
-          try {
-            const { data: { text } } = await worker.recognize(canvas);
-            ocrTimeEl.textContent = Math.round(performance.now() - t0);
-            const detected = normalizePlate(text);
-            if (isPlausiblePolishPlate(detected)) {
-              ocrRawEl.textContent = formatPolishPlate(detected);
-              const matched = findMatchingPlate(detected);
-              stabilizeLastPlate(detected, matched);
-              if (matched) triggerAlert(matched);
-            }
-          } catch (err) {
-            console.error('OCR:', err);
-          }
-        }
-      }
-      setTimeout(scanLoop, 300);
-    }
-
-    async function initCamera() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setError('Brak getUserMedia (sprawdź HTTPS)');
-        return;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 3840 },
-            height: { ideal: 2160 }
-          },
-          audio: false
-        });
-        video.srcObject = stream;
-        await video.play().catch(() => {});
-      } catch (err) {
-        setError('Błąd kamery: ' + err.message);
-      }
-    }
-
-    async function initOcr() {
-      if (typeof Tesseract === 'undefined') {
-        setError('Kamera OK, brak Tesseract.js (sieć/CDN)');
-        return;
-      }
-      try {
-        statusEl.textContent = 'Ładowanie OCR...';
-        worker = await Tesseract.createWorker('eng');
-        try {
-          await worker.setParameters({
-            tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-          });
-        } catch (_) {}
-        const dbNote = window.__DB_LOAD_ERROR__ ? 'brak slownik_clean.js' : `baza: ${NORMALIZED_DB.length}`;
-        statusEl.textContent = `Gotowy (${dbNote})`;
-        statusEl.style.color = '#4ade80';
-        scanLoop();
-      } catch (err) {
-        setError('Błąd OCR: ' + err.message);
-      }
-    }
-
-    document.addEventListener('click', () => {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-    }, { once: true });
-
-    initCamera().then(initOcr);
-  </script>
-</body>
-</html>
+      font-size: 14px;
+      font-weight: 700;
