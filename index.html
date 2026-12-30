@@ -332,15 +332,27 @@
     function normalizePlate(text) {
       let clean = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (clean.startsWith('PL') && clean.length >= 6) clean = clean.slice(2);
+      if (/^I[A-Z]{2}[0-9]{2,5}[A-Z0-9]{0,2}$/.test(clean) && clean.length >= 7) {
+        clean = clean.slice(1);
+      }
+
+      // Korekta typowych pomyłek OCR dla polskich tablic (np. WIS0901V -> WL5091V)
+      if (/^W[A-Z0-9]{6,7}$/.test(clean)) {
+        const prefix = clean.slice(0, 2);
+        let body = clean.slice(2);
+        let fixedPrefix = prefix;
+        if (prefix === 'WI') fixedPrefix = 'WL';
+        body = body
+          .replace(/([A-Z])S([0-9])/g, '$15$2')
+          .replace(/^S([0-9]{3,4}[A-Z0-9]{0,2})$/, '5$1');
+        clean = fixedPrefix + body;
+      }
       return clean;
     }
 
     function formatDisplayPlate(rawNormalized) {
-      let p = normalizePlate(rawNormalized);
+      const p = normalizePlate(rawNormalized);
       if (!p) return '—';
-      if (/^I[A-Z]{2}[0-9]{2,5}[A-Z0-9]{0,2}$/.test(p) && p.length >= 7) {
-        p = p.slice(1);
-      }
       const ind = p.match(/^([0-9][A-Z])([A-Z0-9]{2,5})$/);
       if (ind) return `${ind[1]} ${ind[2]}`;
       const std = p.match(/^([A-Z]{2,3})([A-Z0-9]{3,5})$/);
@@ -522,18 +534,18 @@
       const offsetY = (vh * scale - winH) / 2;
       const rect = targetBox.getBoundingClientRect();
 
-      const padX = rect.width * 0.06;
-      const padY = rect.height * 0.12;
+      const padX = rect.width * 0.03;
+      const padY = rect.height * 0.08;
       const sx = Math.max(0, (rect.left + padX + offsetX) / scale);
       const sy = Math.max(0, (rect.top + padY + offsetY) / scale);
       const sw = Math.max(1, Math.min(vw - sx, (rect.width - padX * 2) / scale));
       const sh = Math.max(1, Math.min(vh - sy, (rect.height - padY * 2) / scale));
 
-      const outW = Math.max(1, Math.min(Math.round(sw), 800));
+      const outW = Math.max(1, Math.min(Math.round(sw), 960));
       const outH = Math.max(1, Math.round(sh * (outW / sw)));
       canvas.width = outW;
       canvas.height = outH;
-      ctx.filter = nightMode ? 'none' : 'contrast(160%) grayscale(100%)';
+      ctx.filter = nightMode ? 'none' : 'contrast(135%) grayscale(100%)';
       ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
       if (nightMode) applyNightFilter();
       return true;
@@ -587,7 +599,7 @@
       const profiles = [
         { label: '1080p', c: { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false } },
         { label: '4K', c: { video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false } },
-        { label: 'auto', c: { video: { facingMode: 'environment' }, audio: false } }
+        { label: 'auto', c: { video: { facingMode: { ideal: 'environment' }, audio: false } } }
       ];
       let lastError = 'brak strumienia';
       for (const p of profiles) {
